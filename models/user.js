@@ -10,8 +10,9 @@ const userSchema = new Schema(
     },
     phoneNumber: {
       type: String,
-      required: true,
+      required: false,
       unique: true,
+      sparse: true,
       trim: true,
     },
     hashPass: {
@@ -42,11 +43,23 @@ const userSchema = new Schema(
       type: String,
       default: "active",
       enum: ["active", "suspended"],},
+    verified: {
+      type: Boolean,
+      default: false,
+    },
     otp: {
       type: String,
       select: false,
     },
     resetCodeExpires: {
+      type: Date,
+      select: false,
+    },
+    deletionToken: {
+      type: String,
+      select: false,
+    },
+    deletionTokenExpires: {
       type: Date,
       select: false,
     },

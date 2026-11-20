@@ -1,6 +1,7 @@
 const userModel = require("../../models/user");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
+const { USER_JWT_SECRET, REFRESH_JWT_SECRET } = require("../../config/jwtConfig");
 require("dotenv").config();
 
 const handleLogin = async (req, res) => {
@@ -16,11 +17,12 @@ const handleLogin = async (req, res) => {
     const userDoc = await userModel
       .findOne({ email: normalizedEmail })
       .select("+hashPass +refreshToken");
-    if (userDoc.isDeleted) {
-      return res.status(403).json({ message: "Account has been deleted" });
-    }
+
     if (!userDoc) {
       return res.status(400).json({ message: "Invalid email or password" });
+    }
+    if (userDoc.isDeleted) {
+      return res.status(403).json({ message: "Account has been deleted" });
     }
     const isMatch = await bcrypt.compare(password, userDoc.hashPass);
 
@@ -28,13 +30,13 @@ const handleLogin = async (req, res) => {
       return res.status(400).json({ message: "Invalid email or password" });
     }
 
-    const accessToken = jwt.sign({ id: userDoc._id }, process.env.JWT_SECRET, {
+    const accessToken = jwt.sign({ id: userDoc._id }, USER_JWT_SECRET, {
       expiresIn: "15m",
     });
 
     const refreshToken = jwt.sign(
       { id: userDoc._id },
-      process.env.JWT_REFRESH_SECRET,
+      REFRESH_JWT_SECRET,
       { expiresIn: "30d" },
     );
 

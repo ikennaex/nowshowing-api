@@ -53,19 +53,38 @@ const getUserById = async (id) => {
 const searchUsers = async (keyword) => {
   return await userModel.find({
     $or: [
-      { FirstName: { $regex: keyword, $options: "i" } },
-      { LastName: { $regex: keyword, $options: "i" } },
+      { firstName: { $regex: keyword, $options: "i" } },
+      { lastName: { $regex: keyword, $options: "i" } },
 
       { email: { $regex: keyword, $options: "i" } },
 
-      { phone: { $regex: keyword, $options: "i" } },
+      { phoneNumber: { $regex: keyword, $options: "i" } },
     ],
   });
 };
 
+// Only these fields are ever writable through the admin "edit user" action.
+// Previously the raw request body was passed straight to findByIdAndUpdate,
+// which meant a request could also overwrite hashPass, transactionPin, otp,
+// refreshToken, or isDeleted directly, bypassing hashing/login entirely.
+const EDITABLE_USER_FIELDS = [
+  "firstName",
+  "lastName",
+  "email",
+  "phoneNumber",
+  "status",
+  "notificationsEnabled",
+];
+
 const updateUser = async (id, data) => {
-  return await userModel.findByIdAndUpdate(id, data, {
+  const updates = {};
+  for (const field of EDITABLE_USER_FIELDS) {
+    if (data[field] !== undefined) updates[field] = data[field];
+  }
+
+  return await userModel.findByIdAndUpdate(id, updates, {
     new: true,
+    runValidators: true,
   });
 };
 

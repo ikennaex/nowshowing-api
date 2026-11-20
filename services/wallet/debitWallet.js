@@ -18,12 +18,12 @@ const debitWallet = async (userId, amount, reference, meta = {}) => {
     }
     const wallet = await walletModel.findOne({ user: userId }).session(session);
 
-    if (wallet.isFrozen) {
-      throw new Error("Wallet is frozen");
-    }
-
     if (!wallet) {
       throw new Error("Wallet not found");
+    }
+
+    if (wallet.isFrozen) {
+      throw new Error("Wallet is frozen");
     }
 
     if (wallet.balance < amount) {

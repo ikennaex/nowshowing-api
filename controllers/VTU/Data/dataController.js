@@ -1,7 +1,7 @@
 const { default: axios } = require("axios");
 const peyflexClient = require("../Services/peyFlexClient");
 const debitWallet = require("../../../services/wallet/debitWallet");
-const walletModel = require("../../../models/wallet");
+const creditWallet = require("../../../services/wallet/creditWallet");
 
 const getDataNetworks = async (req, res) => {
   try {
@@ -55,26 +55,46 @@ const buyData = async (req, res) => {
       return res.status(400).json({ error: "Invalid plan code" });
     }
 
-    // check wallet balance 
-    const wallet = await walletModel.findOne({ user: userId });
-    if (!wallet || wallet.balance < amount) {
+    // Reserve funds before calling the provider — see buyAirtime for why
+    // (debiting only after a successful purchase let concurrent requests all
+    // pass a balance check and all buy real data before any debit landed).
+    const reference = "data_" + Date.now() + "_" + userId;
+    try {
+      await debitWallet(userId, amount, reference, { service: "data", network, plan_code });
+    } catch (err) {
       return res.status(400).json({ message: "Insufficient balance" });
     }
 
-    // call provider api 
-    const response = await peyflexClient.post("/api/data/purchase/", req.body);
+    // call provider api
+    let response;
+    try {
+      response = await peyflexClient.post("/api/data/purchase/", req.body);
+    } catch (err) {
+      await creditWallet({
+        userId,
+        amount,
+        reference: reference + "_refund",
+        source: "SYSTEM",
+        meta: { reason: "provider_unreachable", originalReference: reference },
+      }).catch((refundErr) => console.error("Refund failed:", refundErr));
+      throw err;
+    }
     const providerData = response.data;
 
     if (providerData.status !== "SUCCESS") {
+      await creditWallet({
+        userId,
+        amount,
+        reference: reference + "_refund",
+        source: "SYSTEM",
+        meta: { reason: "purchase_failed", providerData, originalReference: reference },
+      }).catch((refundErr) => console.error("Refund failed:", refundErr));
+
       return res.status(400).json({
         message: "Data purchase failed",
         provider: providerData,
       });
     }
-
-    // debit wallet 
-    const reference = "data_" + Date.now();
-    await debitWallet(userId, amount, reference, { service: "data", providerResponse:providerData });
 
     res.status(200).json(response.data);
   } catch (err) {

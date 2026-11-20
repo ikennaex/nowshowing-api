@@ -1,5 +1,5 @@
-const walletModel = require("../../../models/wallet");
 const debitWallet = require("../../../services/wallet/debitWallet");
+const creditWallet = require("../../../services/wallet/creditWallet");
 const peyflexClient = require("../Services/peyFlexClient");
 
 const getDiscoProviders = async (req, res) => {
@@ -46,30 +46,48 @@ const buyElectricity = async (req, res) => {
   }
 
   try {
-    // check wallet amount
-    const wallet = await walletModel.findOne({ user: userId });
-    if (!wallet || wallet.balance < amount) {
+    // Reserve funds before calling the provider — see airtimeController for
+    // why (debiting only after a successful purchase let concurrent requests
+    // all pass a balance check and all buy real units before any debit
+    // landed).
+    const reference = "electricity_" + Date.now() + "_" + userId;
+    try {
+      await debitWallet(userId, amount, reference, { service: "electricity", identifier, meter, plan, type });
+    } catch (err) {
       return res.status(400).json({ message: "Insufficient balance" });
     }
 
-    // call provider api 
-    const response = await peyflexClient.post(
-      "/api/electricity/subscribe/",
-      req.body,
-    );
+    // call provider api
+    let response;
+    try {
+      response = await peyflexClient.post("/api/electricity/subscribe/", req.body);
+    } catch (err) {
+      await creditWallet({
+        userId,
+        amount,
+        reference: reference + "_refund",
+        source: "SYSTEM",
+        meta: { reason: "provider_unreachable", originalReference: reference },
+      }).catch((refundErr) => console.error("Refund failed:", refundErr));
+      throw err;
+    }
 
     const providerResponse = response.data;
-    console.log(providerResponse)
     if (providerResponse.status !== "SUCCESS") {
+      await creditWallet({
+        userId,
+        amount,
+        reference: reference + "_refund",
+        source: "SYSTEM",
+        meta: { reason: "purchase_failed", providerResponse, originalReference: reference },
+      }).catch((refundErr) => console.error("Refund failed:", refundErr));
+
       return res.status(400).json({
         message: "Electricity purchase failed",
         provider: providerResponse,
       });
     }
 
-    // debit wallet
-    const reference = "electricity_" + Date.now();
-    await debitWallet(userId, amount, reference, { service: "electricity", providerResponse });
     res.status(200).json(response.data);
   } catch (err) {
     console.error(err);

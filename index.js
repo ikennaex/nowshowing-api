@@ -2,6 +2,7 @@ const express = require("express");
 const app = express();
 const port = process.env.PORT || 4000;
 const cors = require("cors");
+const helmet = require("helmet");
 const loginRoute = require("./routes/auth/loginRoute");
 const cinemaRoute = require("./routes/cinemaRoute");
 const youtubeRoute = require("./routes/youtubeRoute");
@@ -14,7 +15,10 @@ const streamingRoute = require("./routes/streamingRoute");
 const advertRoute = require("./routes/advertRoute");
 const adminLoginRoute = require("./routes/admin/adminLoginRoute");
 const cookieParser = require("cookie-parser");
-const adminRegisterRoute = require("./routes/admin/adminRegisterRoute");
+// Admin self-registration is disabled — anyone could otherwise mint their own
+// admin account with no auth at all. New admins are created directly in the
+// database. See routes/admin/adminRegisterRoute.js.
+// const adminRegisterRoute = require("./routes/admin/adminRegisterRoute");
 const connectDB = require("./config/dbConnection");
 require("dotenv").config();
 
@@ -22,7 +26,16 @@ require("dotenv").config();
 connectDB();
 
 // middelware
-app.use(express.json());
+app.use(helmet({ crossOriginResourcePolicy: false }));
+app.use(
+  express.json({
+    // Keep the raw bytes around for the Paystack webhook, which must verify
+    // its signature against exactly what was sent, not a re-serialized copy.
+    verify: (req, res, buf) => {
+      req.rawBody = buf;
+    },
+  }),
+);
 app.use(cookieParser());
 // cors middleware
 app.use(
@@ -44,9 +57,10 @@ app.get("/", (req, res) => {
   });
 });
 
-// admin routes 
+// admin routes
 app.use("/adminlogin", adminLoginRoute);
-app.use("/adminregister", adminRegisterRoute);
+// Disabled — see the comment near the top of this file.
+// app.use("/adminregister", adminRegisterRoute);
 app.use("/admin", require("./routes/admin/dashboardRoute"));
 app.use("/admin", require("./routes/admin/userRoute"));
 app.use("/admin", require("./routes/admin/notificationRoute"));

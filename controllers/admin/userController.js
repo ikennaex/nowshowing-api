@@ -7,8 +7,8 @@ const creditWallet = require('../../services/wallet/creditWallet');
 
 const getUsers = async (req, res) => {
     try {
-        const page = Number(req.query.page || 1);
-        const limit = Number(req.query.limit || 20);
+        const page = Math.max(1, Number(req.query.page) || 1);
+        const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
 
         const users = await userService.getUsers(page, limit);
 
@@ -134,10 +134,18 @@ const verifyUser = async (req, res) => {
 const creditUserWallet = async (req, res) => {
     try {
         const { amount, reason } = req.body;
+        const numericAmount = Number(amount);
+
+        if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+            return res.status(400).json({
+                success: false,
+                message: "A positive numeric amount is required"
+            });
+        }
 
         const wallet = await creditWallet({
             userId: req.params.id,
-            amount: Number(amount),
+            amount: numericAmount,
             reference: `adm-${Date.now()}`,
             source: "ADMIN",
             meta: {
@@ -165,11 +173,19 @@ const creditUserWallet = async (req, res) => {
 const debitUserWallet = async (req, res) => {
     try {
         const { amount, reason } = req.body;
+        const numericAmount = Number(amount);
+
+        if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+            return res.status(400).json({
+                success: false,
+                message: "A positive numeric amount is required"
+            });
+        }
 
         const result = await debitWallet(
             req.params.id,
-            Number(amount),
-            `adm-${Date.now()}`, 
+            numericAmount,
+            `adm-${Date.now()}`,
             {
                 source: "ADMIN",
                 admin: req.admin._id,

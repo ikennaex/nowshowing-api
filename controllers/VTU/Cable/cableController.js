@@ -1,5 +1,5 @@
-const walletModel = require("../../../models/wallet");
 const debitWallet = require("../../../services/wallet/debitWallet");
+const creditWallet = require("../../../services/wallet/creditWallet");
 const peyflexClient = require("../Services/peyFlexClient");
 
 const getCableProviders = async (req, res) => {
@@ -53,29 +53,47 @@ const buyCableSubscription = async (req, res) => {
       });
     }
 
-    // check wallet amount
-    const wallet = await walletModel.findOne({ user: userId });
-    if (!wallet || wallet.balance < amount) {
+    // Reserve funds before calling the provider — see airtimeController for
+    // why (debiting only after a successful purchase let concurrent requests
+    // all pass a balance check and all buy a real subscription before any
+    // debit landed).
+    const reference = "cable_" + Date.now() + "_" + userId;
+    try {
+      await debitWallet(userId, amount, reference, { service: "cable", iuc, identifier, plan });
+    } catch (err) {
       return res.status(400).json({ message: "Insufficient balance" });
     }
 
     // call provider api
-    const response = await peyflexClient.post(
-      "/api/cable/subscribe/",
-      req.body,
-    );
+    let response;
+    try {
+      response = await peyflexClient.post("/api/cable/subscribe/", req.body);
+    } catch (err) {
+      await creditWallet({
+        userId,
+        amount,
+        reference: reference + "_refund",
+        source: "SYSTEM",
+        meta: { reason: "provider_unreachable", originalReference: reference },
+      }).catch((refundErr) => console.error("Refund failed:", refundErr));
+      throw err;
+    }
 
     const providerResponse = response.data;
     if (providerResponse.status !== "SUCCESS") {
+      await creditWallet({
+        userId,
+        amount,
+        reference: reference + "_refund",
+        source: "SYSTEM",
+        meta: { reason: "purchase_failed", providerResponse, originalReference: reference },
+      }).catch((refundErr) => console.error("Refund failed:", refundErr));
+
       return res.status(400).json({
         message: "Cable purchase failed",
         provider: providerResponse,
       });
     }
-
-    // debit wallet
-    const reference = "cable" + Date.now();
-    await debitWallet(userId, amount, reference, { service: "cable", providerResponse });
 
     res.status(200).json(response.data);
   } catch (err) {

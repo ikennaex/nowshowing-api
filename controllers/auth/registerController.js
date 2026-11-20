@@ -1,18 +1,36 @@
 const userModel = require("../../models/user");
 const bcrypt = require("bcrypt");
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const handleRegister = async (req, res) => {
   const { email, phoneNumber, password, firstName, lastName } = req.body;
+
+  if (!email || !password || !firstName || !lastName) {
+    return res.status(400).json({ message: "All fields are required" });
+  }
+
+  if (!EMAIL_REGEX.test(email)) {
+    return res.status(400).json({ message: "Invalid email address" });
+  }
+
+  if (password.length < 6) {
+    return res
+      .status(400)
+      .json({ message: "Password must be at least 6 characters" });
+  }
 
   const normalizedEmail = email.toLowerCase().trim();
 
   try {
     // 1. Check if user already exists (active or deleted)
+    const existingUserQuery = [{ email: normalizedEmail }];
+    if (phoneNumber) {
+      existingUserQuery.push({ phoneNumber });
+    }
+
     const existingUser = await userModel.findOne({
-      $or: [
-        { email: normalizedEmail },
-        { phoneNumber: phoneNumber },
-      ],
+      $or: existingUserQuery,
     });
 
     // 2. If user exists
@@ -36,7 +54,7 @@ const handleRegister = async (req, res) => {
         existingUser.deletedAt = null;
         existingUser.firstName = firstName;
         existingUser.lastName = lastName;
-        existingUser.phoneNumber = phoneNumber;
+        if (phoneNumber) existingUser.phoneNumber = phoneNumber;
         existingUser.hashPass = hashedPassword;
 
         await existingUser.save();

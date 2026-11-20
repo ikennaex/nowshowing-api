@@ -1,9 +1,43 @@
 const walletModel = require("../../models/wallet");
 const debitWallet = require("../../services/wallet/debitWallet");
+const creditWallet = require("../../services/wallet/creditWallet");
 const notifyAdminSmm = require("../../utils/emails/notifyAdminSmm");
 const applyMarkup = require("../../utils/smm/applyMarkup");
 const getAllServices = require("../../utils/smm/getAllServices");
 const groupServicesByType = require("../../utils/smm/groupServicesByType");
+const markup = require("../../config/markupConfig");
+
+const detectPlatform = (name) => {
+  const lower = name.toLowerCase();
+  if (lower.includes("instagram")) return "instagram";
+  if (lower.includes("tiktok")) return "tiktok";
+  if (lower.includes("facebook")) return "facebook";
+  if (lower.includes("youtube")) return "youtube";
+  if (lower.includes("twitter")) return "twitter";
+  return null;
+};
+
+// The client only ever sends back a price it read from getLikesServices /
+// getFollowersServices / getCommentServices, so recomputing it here from the
+// same catalog + markup should match exactly for a genuine request. This
+// closes the gap where a request could previously claim any `amount` it
+// liked while still asking for a real quantity/service to be fulfilled.
+const computeAuthoritativeAmount = async (serviceId, quantity, type) => {
+  const services = await getAllServices();
+  const svc = Array.isArray(services)
+    ? services.find((s) => String(s.service) === String(serviceId))
+    : null;
+
+  if (!svc) return null;
+
+  const platform = detectPlatform(svc.name || "");
+  const multiplier = (platform && markup[type]?.[platform]) || 1;
+  const unitRate = parseFloat(svc.rate) * multiplier;
+
+  if (!Number.isFinite(unitRate)) return null;
+
+  return Number(((Number(quantity) / 1000) * unitRate).toFixed(2));
+};
 
 const getLikesServices = async (req, res) => {
   try {
@@ -52,31 +86,55 @@ const buyLikes = async (req, res) => {
     });
   }
   try {
+    const authoritativeAmount = await computeAuthoritativeAmount(service, quantity, "likes");
+    if (authoritativeAmount === null) {
+      return res.status(400).json({ error: "Invalid service selected." });
+    }
+
     // check wallet balance
     const wallet = await walletModel.findOne({ user: userId });
-    if (!wallet || wallet.balance < amount) {
+    if (!wallet || wallet.balance < authoritativeAmount) {
       return res.status(400).json({ message: "Insufficient balance" });
     }
 
-    // gen reference
-    const reference = "smmlikes_" + Date.now();
-    const debitResponse = await debitWallet(userId, amount, reference, {
-      service: "smmlikes",
-    });
+    // Debit before notifying admin to fulfill — previously the notification
+    // (which is what actually triggers real money being spent to fulfill the
+    // order) went out regardless of whether the debit that followed it
+    // actually succeeded.
+    const reference = "smmlikes_" + Date.now() + "_" + userId;
+    try {
+      await debitWallet(userId, authoritativeAmount, reference, {
+        service: "smmlikes",
+        requestedService: service,
+        quantity,
+      });
+    } catch (err) {
+      return res.status(400).json({ message: "Insufficient balance" });
+    }
 
-    await notifyAdminSmm({
-      service,
-      name,
-      quantity,
-      amount,
-      category,
-      refill,
-      average_time,
-      link,
-      serviceName: "Likes",
-    });
-
-    console.log(debitResponse);
+    try {
+      const emailResult = await notifyAdminSmm({
+        service,
+        name,
+        quantity,
+        amount: authoritativeAmount,
+        category,
+        refill,
+        average_time,
+        link,
+        serviceName: "Likes",
+      });
+      if (emailResult?.error) throw new Error("Failed to notify admin");
+    } catch (err) {
+      await creditWallet({
+        userId,
+        amount: authoritativeAmount,
+        reference: reference + "_refund",
+        source: "SYSTEM",
+        meta: { reason: "admin_notify_failed", originalReference: reference },
+      }).catch((refundErr) => console.error("Refund failed:", refundErr));
+      throw err;
+    }
 
     res.status(200).json({
       message: `Request has been proceesed succussfully, should be fulfilled in ${average_time}`,
@@ -135,31 +193,52 @@ const buyFollowers = async (req, res) => {
     });
   }
   try {
+    const authoritativeAmount = await computeAuthoritativeAmount(service, quantity, "followers");
+    if (authoritativeAmount === null) {
+      return res.status(400).json({ error: "Invalid service selected." });
+    }
+
     // check wallet balance
     const wallet = await walletModel.findOne({ user: userId });
-    if (!wallet || wallet.balance < amount) {
+    if (!wallet || wallet.balance < authoritativeAmount) {
       return res.status(400).json({ message: "Insufficient balance" });
     }
 
-    // gen reference
-    const reference = "smmfollowers_" + Date.now();
-    const debitResponse = await debitWallet(userId, amount, reference, {
-      service: "smmfollowers",
-    });
+    // Debit before notifying admin to fulfill — see buyLikes for why.
+    const reference = "smmfollowers_" + Date.now() + "_" + userId;
+    try {
+      await debitWallet(userId, authoritativeAmount, reference, {
+        service: "smmfollowers",
+        requestedService: service,
+        quantity,
+      });
+    } catch (err) {
+      return res.status(400).json({ message: "Insufficient balance" });
+    }
 
-    await notifyAdminSmm({
-      service,
-      name,
-      quantity,
-      amount,
-      category,
-      refill,
-      average_time,
-      link,
-      serviceName: "Followers",
-    });
-
-    console.log(debitResponse);
+    try {
+      const emailResult = await notifyAdminSmm({
+        service,
+        name,
+        quantity,
+        amount: authoritativeAmount,
+        category,
+        refill,
+        average_time,
+        link,
+        serviceName: "Followers",
+      });
+      if (emailResult?.error) throw new Error("Failed to notify admin");
+    } catch (err) {
+      await creditWallet({
+        userId,
+        amount: authoritativeAmount,
+        reference: reference + "_refund",
+        source: "SYSTEM",
+        meta: { reason: "admin_notify_failed", originalReference: reference },
+      }).catch((refundErr) => console.error("Refund failed:", refundErr));
+      throw err;
+    }
 
     res.status(200).json({
       message: `Request has been proceesed succussfully, should be fulfilled in ${average_time}`,
@@ -220,31 +299,52 @@ const buyComments = async (req, res) => {
     });
   }
   try {
+    const authoritativeAmount = await computeAuthoritativeAmount(service, quantity, "comments");
+    if (authoritativeAmount === null) {
+      return res.status(400).json({ error: "Invalid service selected." });
+    }
+
     // check wallet balance
     const wallet = await walletModel.findOne({ user: userId });
-    if (!wallet || wallet.balance < amount) {
+    if (!wallet || wallet.balance < authoritativeAmount) {
       return res.status(400).json({ message: "Insufficient balance" });
     }
 
-    // gen reference
-    const reference = "smmComments_" + Date.now();
-    const debitResponse = await debitWallet(userId, amount, reference, {
-      service: "smmComments",
-    });
+    // Debit before notifying admin to fulfill — see buyLikes for why.
+    const reference = "smmComments_" + Date.now() + "_" + userId;
+    try {
+      await debitWallet(userId, authoritativeAmount, reference, {
+        service: "smmComments",
+        requestedService: service,
+        quantity,
+      });
+    } catch (err) {
+      return res.status(400).json({ message: "Insufficient balance" });
+    }
 
-    await notifyAdminSmm({
-      service,
-      name,
-      quantity,
-      amount,
-      category,
-      refill,
-      average_time,
-      link,
-      serviceName: "Comments",
-    });
-
-    console.log(debitResponse);
+    try {
+      const emailResult = await notifyAdminSmm({
+        service,
+        name,
+        quantity,
+        amount: authoritativeAmount,
+        category,
+        refill,
+        average_time,
+        link,
+        serviceName: "Comments",
+      });
+      if (emailResult?.error) throw new Error("Failed to notify admin");
+    } catch (err) {
+      await creditWallet({
+        userId,
+        amount: authoritativeAmount,
+        reference: reference + "_refund",
+        source: "SYSTEM",
+        meta: { reason: "admin_notify_failed", originalReference: reference },
+      }).catch((refundErr) => console.error("Refund failed:", refundErr));
+      throw err;
+    }
 
     res.status(200).json({
       message: `Request has been proceesed succussfully, should be fulfilled in ${average_time}`,

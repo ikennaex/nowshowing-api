@@ -1,6 +1,7 @@
 const AdminModel = require("../../models/admin");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
+const { ADMIN_JWT_SECRET } = require("../../config/jwtConfig");
 require('dotenv').config();
 
 const loginAdmin = async (req, res) => {
@@ -18,7 +19,7 @@ const loginAdmin = async (req, res) => {
       return res.status(401).json({ message: "Invalid credentials" });
     }
 
-    const token = jwt.sign({ id: admin._id }, process.env.JWT_SECRET, {
+    const token = jwt.sign({ id: admin._id }, ADMIN_JWT_SECRET, {
       expiresIn: "1d",
     });
 

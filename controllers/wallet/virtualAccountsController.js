@@ -4,6 +4,13 @@ const genVirtualAccount = require("../../services/wallet/genVirtualAccount");
 const createVirtualAccount = async (req, res) => {
   const user  = req.user;
   console.log(user)
+
+  if (!user.phoneNumber) {
+    return res.status(400).json({
+      message: "Add a phone number to your profile before creating a virtual account",
+    });
+  }
+
   try {
     const account = await genVirtualAccount(user);
 
