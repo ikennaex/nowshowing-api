@@ -38,11 +38,18 @@ const processPaystackEvent = async (req, res) => {
   if (event.event === "dedicatedaccount.assign.success") {
     const data = event.data;
     try {
-      await virtualAccountModel.create({
-        user: event.data.customer.metadata.userId,
-        customer: data.customer,
-        dedicatedAccount: data.dedicated_account,
-      });
+      // createVirtualAccount already wrote a pending placeholder for this
+      // user before Paystack confirmed anything — update it in place
+      // instead of inserting a second record.
+      await virtualAccountModel.findOneAndUpdate(
+        { user: data.customer.metadata.userId },
+        {
+          user: data.customer.metadata.userId,
+          customer: data.customer,
+          dedicatedAccount: data.dedicated_account,
+        },
+        { upsert: true, new: true },
+      );
       console.log("DVA stored in DB successfully");
     } catch (err) {
       console.error("Error storing DVA in DB:", err);
@@ -100,7 +107,22 @@ const processPaystackEvent = async (req, res) => {
 
   // Handle dedicated account creation failure
   else if (event.event === "dedicatedaccount.assign.failed") {
-    console.log("DVA creation failed:", event.data?.customer?.metadata?.userId);
+    const userId = event.data?.customer?.metadata?.userId;
+    console.log("DVA creation failed:", userId);
+
+    if (userId) {
+      try {
+        // Remove the pending placeholder so the user can retry — only if
+        // it never got a dedicatedAccount, so a stray failure event can't
+        // wipe out an already-active account.
+        await virtualAccountModel.deleteOne({
+          user: userId,
+          dedicatedAccount: { $exists: false },
+        });
+      } catch (err) {
+        console.error("Error cleaning up failed DVA request:", err);
+      }
+    }
   }
 
   // Handle other/unexpected events
