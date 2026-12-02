@@ -3,6 +3,7 @@ const { vtuBaseUrl } = require("../vtuBaseUrl");
 const peyflexClient = require("../Services/peyFlexClient");
 const debitWallet = require("../../../services/wallet/debitWallet");
 const creditWallet = require("../../../services/wallet/creditWallet");
+const { getConfig } = require("../../../utils/vtu/vtuServiceConfig");
 
 const getAvailableNetworks = async (req, res) => {
   try {
@@ -33,6 +34,11 @@ const buyAirtime = async (req, res) => {
     const numericAmount = Number(amount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       return res.status(400).json({ message: "Insufficient balance" });
+    }
+
+    const config = await getConfig("airtime", network);
+    if (config.enabled === false) {
+      return res.status(400).json({ message: "This network is temporarily unavailable" });
     }
 
     // Reserve the funds *before* calling the provider. Previously the wallet

@@ -1,4 +1,5 @@
 const walletModel = require("../../models/wallet");
+const smmOrderModel = require("../../models/smmOrder");
 const debitWallet = require("../../services/wallet/debitWallet");
 const creditWallet = require("../../services/wallet/creditWallet");
 const notifyAdminSmm = require("../../utils/emails/notifyAdminSmm");
@@ -136,6 +137,21 @@ const buyLikes = async (req, res) => {
       throw err;
     }
 
+    // Order tracking so admin can see/fulfill this in the admin panel instead
+    // of only via the email above — failing to record it shouldn't deny the
+    // user a service they already paid for, so it's logged, not thrown.
+    smmOrderModel
+      .create({
+        user: userId,
+        type: "likes",
+        service,
+        quantity,
+        amount: authoritativeAmount,
+        link,
+        reference,
+      })
+      .catch((err) => console.error("Failed to record SMM order:", err));
+
     res.status(200).json({
       message: `Request has been proceesed succussfully, should be fulfilled in ${average_time}`,
     });
@@ -239,6 +255,18 @@ const buyFollowers = async (req, res) => {
       }).catch((refundErr) => console.error("Refund failed:", refundErr));
       throw err;
     }
+
+    smmOrderModel
+      .create({
+        user: userId,
+        type: "followers",
+        service,
+        quantity,
+        amount: authoritativeAmount,
+        link,
+        reference,
+      })
+      .catch((err) => console.error("Failed to record SMM order:", err));
 
     res.status(200).json({
       message: `Request has been proceesed succussfully, should be fulfilled in ${average_time}`,
@@ -345,6 +373,18 @@ const buyComments = async (req, res) => {
       }).catch((refundErr) => console.error("Refund failed:", refundErr));
       throw err;
     }
+
+    smmOrderModel
+      .create({
+        user: userId,
+        type: "comments",
+        service,
+        quantity,
+        amount: authoritativeAmount,
+        link,
+        reference,
+      })
+      .catch((err) => console.error("Failed to record SMM order:", err));
 
     res.status(200).json({
       message: `Request has been proceesed succussfully, should be fulfilled in ${average_time}`,

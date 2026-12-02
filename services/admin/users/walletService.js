@@ -43,7 +43,7 @@ const unfreezeWallet = async (userId) => {
     },
 
     {
-      isFrozen: true,
+      isFrozen: false,
     },
 
     {

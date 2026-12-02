@@ -3,7 +3,7 @@ const transactionModel = require("../../../models/transactions");
 const getPendingOrders = async () => {
 
     return await transactionModel.countDocuments({
-        status:"PENDING"
+        status:"pending"
     });
 
 };
@@ -11,7 +11,7 @@ const getPendingOrders = async () => {
 const getSuccessfulOrders = async () => {
 
     return await transactionModel.countDocuments({
-        status:"SUCCESS"
+        status:"success"
     });
 
 };
@@ -19,7 +19,7 @@ const getSuccessfulOrders = async () => {
 const getFailedOrders = async () => {
 
     return await transactionModel.countDocuments({
-        status:"FAILED"
+        status:"failed"
     });
 
 };

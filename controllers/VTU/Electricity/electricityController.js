@@ -1,6 +1,7 @@
 const debitWallet = require("../../../services/wallet/debitWallet");
 const creditWallet = require("../../../services/wallet/creditWallet");
 const peyflexClient = require("../Services/peyFlexClient");
+const { getConfig } = require("../../../utils/vtu/vtuServiceConfig");
 
 const getDiscoProviders = async (req, res) => {
   try {
@@ -46,6 +47,11 @@ const buyElectricity = async (req, res) => {
   }
 
   try {
+    const config = await getConfig("electricity", identifier);
+    if (config.enabled === false) {
+      return res.status(400).json({ message: "This service is temporarily unavailable" });
+    }
+
     // Reserve funds before calling the provider — see airtimeController for
     // why (debiting only after a successful purchase let concurrent requests
     // all pass a balance check and all buy real units before any debit

@@ -64,6 +64,11 @@ app.use("/adminlogin", adminLoginRoute);
 app.use("/admin", require("./routes/admin/dashboardRoute"));
 app.use("/admin", require("./routes/admin/userRoute"));
 app.use("/admin", require("./routes/admin/notificationRoute"));
+app.use("/admin", require("./routes/admin/smmRoute"));
+app.use("/admin", require("./routes/admin/virtualAccountRoute"));
+app.use("/admin", require("./routes/admin/vtuRoute"));
+app.use("/admin", require("./routes/admin/auditRoute"));
+app.use("/admin", require("./routes/admin/reportsRoute"));
 app.use("/expo-token", require("./routes/expoTokenRoute"));
 app.use("/notifications", require("./routes/notificationRoute"));
 
