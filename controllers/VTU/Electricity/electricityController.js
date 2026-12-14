@@ -47,7 +47,10 @@ const buyElectricity = async (req, res) => {
   }
 
   try {
-    const config = await getConfig("electricity", identifier);
+    // `identifier` is a fixed "electricity" category marker on every request
+    // (confirmed against the live API) — `plan` is what actually identifies
+    // the disco, so that's what has to key the mute lookup.
+    const config = await getConfig("electricity", plan);
     if (config.enabled === false) {
       return res.status(400).json({ message: "This service is temporarily unavailable" });
     }
